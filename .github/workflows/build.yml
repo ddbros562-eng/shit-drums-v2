@@ -1,0 +1,48 @@
+name: Build plugin
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: Windows }
+          - { os: macos-latest, name: Mac }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel 4
+      - name: Zip
+        shell: bash
+        run: |
+          cd build/EasyDrums_artefacts/Release/VST3
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a "$GITHUB_WORKSPACE/EasyDrums-${{ matrix.name }}.zip" "Easy Drums.vst3"
+          else
+            ditto -c -k --keepParent "Easy Drums.vst3" "$GITHUB_WORKSPACE/EasyDrums-${{ matrix.name }}.zip"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: EasyDrums-${{ matrix.name }}.zip
+  release:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest *.zip --target "$GITHUB_SHA" --title "Download Easy Drums" --notes "Pick the zip for your computer."
